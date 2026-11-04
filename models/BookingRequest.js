@@ -38,7 +38,23 @@ const bookingRequestSchema = new mongoose.Schema({
   guests: { 
     type: Number, 
     required: true,
-    default: 1 
+    default: 1,
+    min: [1, 'Se requiere al menos 1 huésped'],
+    validate: {
+      // Rejects the insert/update if guests exceeds the referenced property's maxCapacity.
+      // Runs on save() and on updates that opt in with { runValidators: true, context: 'query' }.
+      validator: async function (value) {
+        const propertyId = this.propertyId || (this.getQuery && this.getQuery().propertyId);
+        if (!propertyId) return true;
+
+        const Property = mongoose.model('Property');
+        const property = await Property.findById(propertyId).select('maxCapacity');
+        if (!property) return true; // Let the propertyId ref validation handle missing properties
+
+        return value <= property.maxCapacity;
+      },
+      message: 'El número de huéspedes excede la capacidad máxima de la propiedad'
+    }
   },
   
   // Pricing Reference (Stored at time of request in case prices change later)

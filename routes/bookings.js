@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const BookingRequest = require('../models/BookingRequest');
+const Property = require('../models/Property');
 const auth = require('../middleware/auth'); // Your admin auth middleware
 const { publicFormLimiter, honeypotGuard, turnstileGuard } = require('../middleware/antiBot');
 
@@ -24,6 +25,24 @@ router.post('/', publicFormLimiter, honeypotGuard, turnstileGuard, async (req, r
       return res.status(400).json({ msg: 'Se requiere un correo electrónico válido' });
     }
 
+    const guestCount = Number(guests);
+    if (!Number.isInteger(guestCount) || guestCount < 1) {
+      return res.status(400).json({ msg: 'Se requiere un número de huéspedes válido' });
+    }
+
+    // Server-side enforcement: this is what stops a request that bypasses the UI
+    // (e.g. a direct API call) from exceeding the property's maxCapacity.
+    const property = await Property.findById(propertyId).select('maxCapacity');
+    if (!property) {
+      return res.status(404).json({ msg: 'Propiedad no encontrada' });
+    }
+
+    if (guestCount > property.maxCapacity) {
+      return res.status(400).json({
+        msg: `El número de huéspedes excede la capacidad máxima de ${property.maxCapacity} para esta propiedad`
+      });
+    }
+
     const newRequest = new BookingRequest({
       propertyId,
       guestName,
@@ -31,7 +50,7 @@ router.post('/', publicFormLimiter, honeypotGuard, turnstileGuard, async (req, r
       whatsapp,
       startDate,
       endDate,
-      guests,
+      guests: guestCount,
       totalPrice
     });
 
@@ -39,6 +58,9 @@ router.post('/', publicFormLimiter, honeypotGuard, turnstileGuard, async (req, r
     res.status(201).json(savedRequest);
   } catch (err) {
     console.error(err.message);
+    if (err.name === 'ValidationError') {
+      return res.status(400).json({ msg: err.message });
+    }
     res.status(500).send('Error al procesar la solicitud de reserva');
   }
 });
@@ -48,10 +70,10 @@ router.post('/', publicFormLimiter, honeypotGuard, turnstileGuard, async (req, r
 // @access  Private (Admin only)
 router.get('/', auth, async (req, res) => {
   try {
-    // .populate('propertyId', 'title_es title_en images') 
+    // .populate('propertyId', 'title_es title_en images slug') 
     // This pulls property details automatically so the Inbox looks great!
     const requests = await BookingRequest.find()
-      .populate('propertyId', 'title_es title_en images')
+      .populate('propertyId', 'title_es title_en images slug')
       .sort({ createdAt: -1 });
     
     res.json(requests);

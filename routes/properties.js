@@ -3,6 +3,13 @@ const router = express.Router();
 const auth = require('../middleware/auth');
 const Property = require('../models/Property');
 const { parseISO, areIntervalsOverlapping } = require('date-fns');
+const {
+  findPropertyBySlugOrId,
+  createPropertyWithUniqueSlug,
+  resolveSlugUpdate,
+  SlugConflictError,
+  InvalidSlugFormatError
+} = require('../utils/slug');
 
 const sortPropertiesForDisplay = (list) => {
   return [...list].sort((a, b) => {
@@ -92,10 +99,14 @@ router.post('/:id/availability', async (req, res) => {
 });
 
 // @route   GET api/properties/:id
+// @desc    Public property detail lookup. `:id` may be the property's
+//          current slug, a historical slug (from a prior rename), or a
+//          legacy MongoDB ObjectId — all three keep resolving so no
+//          previously shared/bookmarked link ever breaks.
 router.get('/:id', async (req, res) => {
   try {
-    const property = await Property.findById(req.params.id);
-    
+    const { property } = await findPropertyBySlugOrId(Property, req.params.id);
+
     if (!property) {
       return res.status(404).json({ msg: 'Propiedad no encontrada' });
     }
@@ -121,37 +132,79 @@ router.get('/:id', async (req, res) => {
 
 // @route   POST api/properties
 router.post('/', auth, async (req, res) => {
-  const { title_es, title_en, location, description_es, description_en, sqm, pricePerNight, beds, baths, images, amenities, category_es, category_en, externalSyncLinks } = req.body;
+  const { title_es, title_en, location, description_es, description_en, sqm, pricePerNight, beds, baths, maxCapacity, images, amenities, category_es, category_en, externalSyncLinks, slug } = req.body;
   try {
     const lastProperty = await Property.findOne({ displayOrder: { $ne: null } }).sort({ displayOrder: -1 }).select('displayOrder');
     const nextDisplayOrder = lastProperty?.displayOrder ? lastProperty.displayOrder + 1 : 1;
 
-    const newProperty = new Property({
-      title_es, title_en, location, description_es, description_en, sqm, pricePerNight, beds, baths, images, amenities, category_es, category_en, externalSyncLinks,
+    // createPropertyWithUniqueSlug derives a slug from title_es when none is
+    // given, or validates/reserves an explicit one (admin-edited) — either
+    // way it guarantees the new property is saved with a unique slug.
+    const property = await createPropertyWithUniqueSlug(Property, {
+      title_es, title_en, location, description_es, description_en, sqm, pricePerNight, beds, baths, maxCapacity, images, amenities, category_es, category_en, externalSyncLinks, slug,
       displayOrder: nextDisplayOrder
     });
-    const property = await newProperty.save();
     res.json(property);
   } catch (err) {
+    if (err instanceof SlugConflictError) {
+      return res.status(409).json({ msg: `El slug "${err.slug}" ya está en uso. Por favor elige otro.` });
+    }
+    if (err instanceof InvalidSlugFormatError) {
+      return res.status(400).json({ msg: err.message });
+    }
     console.error('Error en POST /properties:', err.message);
-    res.status(500).json({ msg: 'Error al guardar la propiedad', detail: err.message });
+    const status = err.name === 'ValidationError' ? 400 : 500;
+    res.status(status).json({ msg: 'Error al guardar la propiedad', detail: err.message });
   }
 })
 
 // @route   PUT api/properties/:id
 router.put('/:id', auth, async (req, res) => {
   try {
+    // slug/slugHistory are never blindly passed through the generic $set —
+    // a slug change is detected and applied atomically (with the old slug
+    // archived into slugHistory) so the two fields can never drift apart,
+    // and slugHistory itself can never be overwritten by a stray client payload.
+    const { slug: requestedSlug, slugHistory: _ignoredSlugHistory, _id, createdAt, updatedAt, ...restBody } = req.body;
+
+    const existing = await Property.findById(req.params.id).select('slug');
+    if (!existing) return res.status(404).json({ msg: 'Propiedad no encontrada' });
+
+    const newSlug = await resolveSlugUpdate(Property, {
+      propertyId: existing._id,
+      currentSlug: existing.slug,
+      requestedSlug
+    });
+
+    const update = { $set: restBody };
+    if (newSlug) {
+      update.$set.slug = newSlug;
+      update.$addToSet = { slugHistory: newSlug };
+    }
+
     // We use findByIdAndUpdate to handle everything in one go, including new sync links
+    // runValidators ensures schema rules (e.g. maxCapacity min/integer) are enforced on updates too
     const property = await Property.findByIdAndUpdate(
       req.params.id,
-      { $set: req.body },
-      { new: true }
+      update,
+      { new: true, runValidators: true }
     );
     if (!property) return res.status(404).json({ msg: 'Propiedad no encontrada' });
     res.json(property);
   } catch (err) {
+    if (err instanceof SlugConflictError) {
+      return res.status(409).json({ msg: `El slug "${err.slug}" ya está en uso. Por favor elige otro.` });
+    }
+    if (err instanceof InvalidSlugFormatError) {
+      return res.status(400).json({ msg: err.message });
+    }
+    if (err && err.code === 11000) {
+      // Lost a race between our pre-check and the write itself.
+      return res.status(409).json({ msg: 'El slug ya está en uso. Por favor elige otro.' });
+    }
     console.error('Error en PUT /properties:', err.message);
-    res.status(500).json({ msg: 'Error al actualizar la propiedad', detail: err.message });
+    const status = err.name === 'ValidationError' ? 400 : 500;
+    res.status(status).json({ msg: 'Error al actualizar la propiedad', detail: err.message });
   }
 });
 

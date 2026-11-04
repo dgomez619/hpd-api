@@ -1,6 +1,6 @@
 const express = require('express');
-const mongoose = require('mongoose');
 const Property = require('../models/Property');
+const { findPropertyBySlugOrId } = require('../utils/slug');
 
 const router = express.Router();
 
@@ -109,30 +109,12 @@ const renderShareDocument = ({ title, description, imageUrl, canonicalUrl, share
 router.get('/property/:id', async (req, res) => {
   const { id } = req.params;
 
-  if (!mongoose.Types.ObjectId.isValid(id)) {
-    const fallback = renderShareDocument({
-      title: SITE_NAME,
-      description: DEFAULT_DESCRIPTION,
-      imageUrl: DEFAULT_IMAGE_URL,
-      canonicalUrl: FRONTEND_URL,
-      shareUrl: buildSharePageUrl(id),
-      statusCode: 404
-    });
-
-    res.set({
-      'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'public, max-age=300, s-maxage=300',
-      'X-Content-Type-Options': 'nosniff',
-      'X-Frame-Options': 'DENY',
-      'Referrer-Policy': 'strict-origin-when-cross-origin',
-      'Content-Security-Policy': "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-    });
-
-    return res.status(fallback.statusCode).send(fallback.html);
-  }
-
   try {
-    const property = await Property.findById(id).select('title_es title_en description_es description_en images');
+    // `:id` may be a current slug, a historical slug (prior rename), or a
+    // legacy MongoDB ObjectId — all three resolve to the right property.
+    const { property, isCurrentSlug } = await findPropertyBySlugOrId(Property, id, {
+      select: 'title_es title_en description_es description_en images slug'
+    });
 
     if (!property) {
       const fallback = renderShareDocument({
@@ -156,11 +138,19 @@ router.get('/property/:id', async (req, res) => {
       return res.status(fallback.statusCode).send(fallback.html);
     }
 
+    // Legacy identifier (old slug or raw ObjectId): 301 to the canonical
+    // slug-based share URL instead of rendering under the stale address,
+    // preventing duplicate-content accumulation for this (real, crawlable)
+    // server-rendered route.
+    if (!isCurrentSlug) {
+      return res.redirect(301, buildSharePageUrl(property.slug));
+    }
+
     const title = normalizeWhitespace(property.title_es || property.title_en || SITE_NAME);
     const description = summarize(property.description_es || property.description_en || DEFAULT_DESCRIPTION);
     const imageUrl = normalizeWhitespace(property.images?.[0] || '') || DEFAULT_IMAGE_URL;
-    const canonicalUrl = buildPropertyPageUrl(property._id.toString());
-    const shareUrl = buildSharePageUrl(property._id.toString());
+    const canonicalUrl = buildPropertyPageUrl(property.slug);
+    const shareUrl = buildSharePageUrl(property.slug);
     const response = renderShareDocument({ title, description, imageUrl, canonicalUrl, shareUrl });
 
     res.set({
