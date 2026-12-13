@@ -41,6 +41,15 @@ const renderShareDocument = ({ title, description, imageUrl, canonicalUrl, share
   const safeCanonicalUrl = escapeHtml(canonicalUrl || FRONTEND_URL);
   const safeShareUrl = escapeHtml(shareUrl || BACKEND_URL);
 
+  const safeJsonLd = JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    name: title || SITE_NAME,
+    description: description || DEFAULT_DESCRIPTION,
+    url: canonicalUrl || FRONTEND_URL,
+    image: imageUrl || DEFAULT_IMAGE_URL
+  }).replace(/</g, '\\u003c');
+
   return {
     statusCode,
     html: `<!doctype html>
@@ -52,6 +61,10 @@ const renderShareDocument = ({ title, description, imageUrl, canonicalUrl, share
   <meta name="description" content="${safeDescription}" />
   <meta name="robots" content="noindex, nofollow" />
   <link rel="canonical" href="${safeCanonicalUrl}" />
+  <link rel="icon" type="image/svg+xml" href="${escapeHtml(FRONTEND_URL)}/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="${escapeHtml(FRONTEND_URL)}/favicon-32x32.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="${escapeHtml(FRONTEND_URL)}/apple-touch-icon.png" />
+  <link rel="manifest" href="${escapeHtml(FRONTEND_URL)}/site.webmanifest" />
   <meta property="og:site_name" content="${escapeHtml(SITE_NAME)}" />
   <meta property="og:locale" content="es_VE" />
   <meta property="og:type" content="article" />
@@ -59,12 +72,14 @@ const renderShareDocument = ({ title, description, imageUrl, canonicalUrl, share
   <meta property="og:description" content="${safeDescription}" />
   <meta property="og:url" content="${safeCanonicalUrl}" />
   <meta property="og:image" content="${safeImageUrl}" />
+  <meta property="og:image:secure_url" content="${safeImageUrl}" />
   <meta property="og:image:alt" content="${safeTitle}" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${safeTitle}" />
   <meta name="twitter:description" content="${safeDescription}" />
   <meta name="twitter:image" content="${safeImageUrl}" />
   <meta name="twitter:image:alt" content="${safeTitle}" />
+  <script type="application/ld+json">${safeJsonLd}</script>
   <meta http-equiv="refresh" content="1; url=${safeCanonicalUrl}" />
   <style>
     body {
