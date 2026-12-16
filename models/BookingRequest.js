@@ -73,6 +73,17 @@ const bookingRequestSchema = new mongoose.Schema({
     default: '' 
   },
   
+  // Last time the request details were forwarded to the property manager
+  forwardedAt: {
+    type: Date,
+    default: null
+  },
+  forwardedToName: {
+    type: String,
+    trim: true,
+    default: ''
+  },
+
   // Track if the admin has already reached out via WhatsApp
   isContacted: {
     type: Boolean,

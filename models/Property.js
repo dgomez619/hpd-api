@@ -71,6 +71,12 @@ const propertySchema = new mongoose.Schema({
   category_es: { type: String, default: 'Apartamento' },
   category_en: { type: String, default: 'Apartment' },
   
+  // PROPERTY MANAGER (private). `select: false` keeps these out of every
+  // query unless explicitly requested with `+field`, so the public property
+  // endpoints never leak the manager's contact details.
+  managerName: { type: String, trim: true, default: '', select: false },
+  managerWhatsapp: { type: String, trim: true, default: '', select: false },
+
   externalSyncLinks: [/* ... existing logic ... */],
   blockedDates: [/* ... existing logic ... */],
   isActive: { type: Boolean, default: true },

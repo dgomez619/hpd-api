@@ -98,6 +98,21 @@ router.post('/:id/availability', async (req, res) => {
   }
 });
 
+// @route   GET api/properties/:id/manager
+// @desc    Private manager contact for a property (never part of public payloads)
+// @access  Private (Admin only)
+router.get('/:id/manager', auth, async (req, res) => {
+  try {
+    const property = await Property.findById(req.params.id).select('+managerName +managerWhatsapp');
+    if (!property) return res.status(404).json({ msg: 'Propiedad no encontrada' });
+
+    res.json({ managerName: property.managerName || '', managerWhatsapp: property.managerWhatsapp || '' });
+  } catch (err) {
+    if (err.kind === 'ObjectId') return res.status(404).json({ msg: 'ID inválido' });
+    res.status(500).send('Error del servidor');
+  }
+});
+
 // @route   GET api/properties/:id
 // @desc    Public property detail lookup. `:id` may be the property's
 //          current slug, a historical slug (from a prior rename), or a
@@ -132,7 +147,7 @@ router.get('/:id', async (req, res) => {
 
 // @route   POST api/properties
 router.post('/', auth, async (req, res) => {
-  const { title_es, title_en, location, description_es, description_en, sqm, pricePerNight, beds, baths, maxCapacity, images, amenities, category_es, category_en, externalSyncLinks, slug } = req.body;
+  const { title_es, title_en, location, description_es, description_en, sqm, pricePerNight, beds, baths, maxCapacity, images, amenities, category_es, category_en, externalSyncLinks, slug, managerName, managerWhatsapp } = req.body;
   try {
     const lastProperty = await Property.findOne({ displayOrder: { $ne: null } }).sort({ displayOrder: -1 }).select('displayOrder');
     const nextDisplayOrder = lastProperty?.displayOrder ? lastProperty.displayOrder + 1 : 1;
@@ -141,7 +156,7 @@ router.post('/', auth, async (req, res) => {
     // given, or validates/reserves an explicit one (admin-edited) — either
     // way it guarantees the new property is saved with a unique slug.
     const property = await createPropertyWithUniqueSlug(Property, {
-      title_es, title_en, location, description_es, description_en, sqm, pricePerNight, beds, baths, maxCapacity, images, amenities, category_es, category_en, externalSyncLinks, slug,
+      title_es, title_en, location, description_es, description_en, sqm, pricePerNight, beds, baths, maxCapacity, images, amenities, category_es, category_en, externalSyncLinks, slug, managerName, managerWhatsapp,
       displayOrder: nextDisplayOrder
     });
     res.json(property);

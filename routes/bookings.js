@@ -73,7 +73,7 @@ router.get('/', auth, async (req, res) => {
     // .populate('propertyId', 'title_es title_en images slug') 
     // This pulls property details automatically so the Inbox looks great!
     const requests = await BookingRequest.find()
-      .populate('propertyId', 'title_es title_en images slug')
+      .populate('propertyId', 'title_es title_en images slug +managerName +managerWhatsapp')
       .sort({ createdAt: -1 });
     
     res.json(requests);
@@ -98,6 +98,29 @@ router.patch('/:id', auth, async (req, res) => {
   } catch (err) {
     console.error(err.message);
     res.status(500).send('Error al actualizar el estado');
+  }
+});
+
+// @route   POST api/bookings/:id/forwarded
+// @desc    Admin records that the request was forwarded to the property manager
+// @access  Private (Admin only)
+router.post('/:id/forwarded', auth, async (req, res) => {
+  try {
+    const managerName = typeof req.body.managerName === 'string' ? req.body.managerName : '';
+    const updatedRequest = await BookingRequest.findByIdAndUpdate(
+      req.params.id,
+      { $set: { forwardedAt: new Date(), forwardedToName: managerName } },
+      { new: true, runValidators: true }
+    );
+
+    if (!updatedRequest) {
+      return res.status(404).json({ message: 'Solicitud no encontrada' });
+    }
+
+    res.json(updatedRequest);
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('Error al registrar el reenvío');
   }
 });
 

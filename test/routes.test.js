@@ -217,3 +217,32 @@ test('PUT /api/properties/:id cannot overwrite slugHistory via a raw client payl
   assert.equal(body.pricePerNight, 150); // unrelated field still updates normally
   assert.deepEqual(body.slugHistory, ['protegido']); // NOT overwritten by the client-sent array
 });
+
+// ---------------------------------------------------------------------------
+// Property manager contact — private to admins
+// ---------------------------------------------------------------------------
+
+test('manager contact is saved by PUT but never exposed by the public property endpoints', async () => {
+  const property = await createPropertyWithUniqueSlug(Property, baseProperty({ slug: 'con-encargado' }));
+  const id = property._id.toString();
+
+  const putRes = await fetch(`${baseUrl}/api/properties/${id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'x-auth-token': adminToken },
+    body: JSON.stringify({ managerName: ' Ana ', managerWhatsapp: '+58 412 000 0000' })
+  });
+  assert.equal(putRes.status, 200);
+
+  const listBody = await (await fetch(`${baseUrl}/api/properties`)).json();
+  const detailBody = await (await fetch(`${baseUrl}/api/properties/con-encargado`)).json();
+  for (const body of [listBody[0], detailBody]) {
+    assert.equal('managerName' in body, false);
+    assert.equal('managerWhatsapp' in body, false);
+  }
+
+  const noAuth = await fetch(`${baseUrl}/api/properties/${id}/manager`);
+  assert.equal(noAuth.status, 401);
+
+  const adminRes = await fetch(`${baseUrl}/api/properties/${id}/manager`, { headers: { 'x-auth-token': adminToken } });
+  assert.deepEqual(await adminRes.json(), { managerName: 'Ana', managerWhatsapp: '+58 412 000 0000' });
+});
