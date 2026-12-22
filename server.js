@@ -1,6 +1,8 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
+const helmet = require('helmet');
+const { buildCorsOptions } = require('./utils/cors');
 require('dotenv').config();
 
 const app = express();
@@ -10,13 +12,16 @@ const bookingRoutes = require('./routes/bookings'); // 1. IMPORT the new booking
 const serviceRoutes = require('./routes/services');
 const shareRoutes = require('./routes/share');
 
+// Render terminates TLS behind one proxy hop. Trusting it makes req.ip the real
+// client address, which per-IP rate limiting and Turnstile's remoteip depend on.
+app.set('trust proxy', 1);
+
 // Middleware
-app.use(cors({
-  origin: ['http://localhost:5173', 'https://hpdvnz.netlify.app'], 
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'x-auth-token'],
-  credentials: true
+app.use(helmet({
+  // Public assets (e.g. the iCal export) must stay readable from other origins.
+  crossOriginResourcePolicy: { policy: 'cross-origin' }
 }));
+app.use(cors(buildCorsOptions()));
 
 app.use(express.json());
 

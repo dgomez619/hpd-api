@@ -42,7 +42,6 @@ const baseProperty = (overrides = {}) => ({
   location: 'Valencia',
   description_es: 'Descripción de prueba',
   description_en: 'Test description',
-  sqm: 50,
   pricePerNight: 100,
   beds: 2,
   baths: 1,

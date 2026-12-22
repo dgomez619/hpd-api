@@ -12,9 +12,6 @@ const propertySchema = new mongoose.Schema({
   description_es: { type: String, required: true },
   description_en: { type: String, required: true },
 
-  // MEASUREMENTS (Stored in Square Meters m²)
-  sqm: { type: Number, required: true }, 
-
   pricePerNight: { type: Number, required: true },
   beds: Number,
   baths: Number,

@@ -4,7 +4,7 @@ const { findPropertyBySlugOrId } = require('../utils/slug');
 
 const router = express.Router();
 
-const FRONTEND_URL = (process.env.FRONTEND_URL || 'https://hpdvnz.netlify.app').replace(/\/$/, '');
+const FRONTEND_URL = (process.env.FRONTEND_URL || 'https://www.hospedajepordias.com').replace(/\/$/, '');
 const BACKEND_URL = (process.env.BACKEND_URL || 'https://hpd-api-49j5.onrender.com').replace(/\/$/, '');
 const DEFAULT_IMAGE_URL = process.env.SHARE_DEFAULT_IMAGE_URL || `${FRONTEND_URL}/logo.png`;
 const DEFAULT_DESCRIPTION = process.env.SHARE_DEFAULT_DESCRIPTION || 'Hospedaje Por Dias ofrece alojamientos completamente equipados y gestionados con atencion personalizada para una estadia segura y confortable en Venezuela.';

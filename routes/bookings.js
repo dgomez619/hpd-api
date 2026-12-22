@@ -73,7 +73,7 @@ router.get('/', auth, async (req, res) => {
     // .populate('propertyId', 'title_es title_en images slug') 
     // This pulls property details automatically so the Inbox looks great!
     const requests = await BookingRequest.find()
-      .populate('propertyId', 'title_es title_en images slug +managerName +managerWhatsapp')
+      .populate('propertyId', 'title_es title_en images slug location +managerName +managerWhatsapp')
       .sort({ createdAt: -1 });
     
     res.json(requests);

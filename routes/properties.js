@@ -147,7 +147,7 @@ router.get('/:id', async (req, res) => {
 
 // @route   POST api/properties
 router.post('/', auth, async (req, res) => {
-  const { title_es, title_en, location, description_es, description_en, sqm, pricePerNight, beds, baths, maxCapacity, images, amenities, category_es, category_en, externalSyncLinks, slug, managerName, managerWhatsapp } = req.body;
+  const { title_es, title_en, location, description_es, description_en, pricePerNight, beds, baths, maxCapacity, images, amenities, category_es, category_en, externalSyncLinks, slug, managerName, managerWhatsapp } = req.body;
   try {
     const lastProperty = await Property.findOne({ displayOrder: { $ne: null } }).sort({ displayOrder: -1 }).select('displayOrder');
     const nextDisplayOrder = lastProperty?.displayOrder ? lastProperty.displayOrder + 1 : 1;
@@ -156,7 +156,7 @@ router.post('/', auth, async (req, res) => {
     // given, or validates/reserves an explicit one (admin-edited) — either
     // way it guarantees the new property is saved with a unique slug.
     const property = await createPropertyWithUniqueSlug(Property, {
-      title_es, title_en, location, description_es, description_en, sqm, pricePerNight, beds, baths, maxCapacity, images, amenities, category_es, category_en, externalSyncLinks, slug, managerName, managerWhatsapp,
+      title_es, title_en, location, description_es, description_en, pricePerNight, beds, baths, maxCapacity, images, amenities, category_es, category_en, externalSyncLinks, slug, managerName, managerWhatsapp,
       displayOrder: nextDisplayOrder
     });
     res.json(property);
