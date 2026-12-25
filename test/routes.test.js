@@ -245,3 +245,47 @@ test('manager contact is saved by PUT but never exposed by the public property e
   const adminRes = await fetch(`${baseUrl}/api/properties/${id}/manager`, { headers: { 'x-auth-token': adminToken } });
   assert.deepEqual(await adminRes.json(), { managerName: 'Ana', managerWhatsapp: '+58 412 000 0000' });
 });
+
+// ---------------------------------------------------------------------------
+// Price on request
+// ---------------------------------------------------------------------------
+
+const createViaApi = (overrides) => fetch(`${baseUrl}/api/properties`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'x-auth-token': adminToken },
+  body: JSON.stringify(baseProperty(overrides))
+});
+
+test('POST /api/properties accepts a price-on-request property without a price', async () => {
+  const res = await createViaApi({ priceOnRequest: true, pricePerNight: '', slug: 'bajo-consulta' });
+  const body = await res.json();
+
+  assert.equal(res.status, 200);
+  assert.equal(body.priceOnRequest, true);
+  assert.equal(body.pricePerNight, null);
+});
+
+test('POST /api/properties still requires a price when not price-on-request', async () => {
+  const res = await createViaApi({ pricePerNight: undefined, slug: 'sin-precio' });
+  assert.equal(res.status, 400);
+});
+
+test('PUT /api/properties/:id clears the stored price when switched to price-on-request, and requires one to switch back', async () => {
+  const property = await createPropertyWithUniqueSlug(Property, baseProperty({ slug: 'alterna-precio' }));
+  const url = `${baseUrl}/api/properties/${property._id.toString()}`;
+  const put = (payload) => fetch(url, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'x-auth-token': adminToken },
+    body: JSON.stringify(payload)
+  });
+
+  const hidden = await (await put({ priceOnRequest: true, pricePerNight: 100 })).json();
+  assert.equal(hidden.priceOnRequest, true);
+  assert.equal(hidden.pricePerNight, null);
+
+  assert.equal((await put({ priceOnRequest: false })).status, 400);
+
+  const shown = await (await put({ priceOnRequest: false, pricePerNight: 80 })).json();
+  assert.equal(shown.priceOnRequest, false);
+  assert.equal(shown.pricePerNight, 80);
+});

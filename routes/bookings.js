@@ -32,7 +32,7 @@ router.post('/', publicFormLimiter, honeypotGuard, turnstileGuard, async (req, r
 
     // Server-side enforcement: this is what stops a request that bypasses the UI
     // (e.g. a direct API call) from exceeding the property's maxCapacity.
-    const property = await Property.findById(propertyId).select('maxCapacity');
+    const property = await Property.findById(propertyId).select('maxCapacity priceOnRequest');
     if (!property) {
       return res.status(404).json({ msg: 'Propiedad no encontrada' });
     }
@@ -51,7 +51,8 @@ router.post('/', publicFormLimiter, honeypotGuard, turnstileGuard, async (req, r
       startDate,
       endDate,
       guests: guestCount,
-      totalPrice
+      // No total is quoted for price-on-request properties.
+      totalPrice: property.priceOnRequest ? undefined : totalPrice
     });
 
     const savedRequest = await newRequest.save();

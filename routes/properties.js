@@ -22,6 +22,28 @@ const sortPropertiesForDisplay = (list) => {
 };
 
 
+// Resolves the effective pricing for a create/update. `current` is the stored
+// property (or {} on create). Returns { error } when a public price is required
+// but missing, otherwise { fields } to merge into the write (empty when the
+// request does not touch pricing). Price-on-request properties never keep a
+// price, so it cannot leak through the public API.
+const resolvePricing = (body, current = {}) => {
+  const touchesPricing = 'priceOnRequest' in body || 'pricePerNight' in body;
+  const priceOnRequest = 'priceOnRequest' in body ? body.priceOnRequest === true : current.priceOnRequest === true;
+
+  if (priceOnRequest) {
+    return { fields: touchesPricing ? { priceOnRequest: true, pricePerNight: null } : {} };
+  }
+
+  const rawPrice = 'pricePerNight' in body ? body.pricePerNight : current.pricePerNight;
+  const price = rawPrice === null || rawPrice === undefined || rawPrice === '' ? NaN : Number(rawPrice);
+  if (!Number.isFinite(price) || price < 0) {
+    return { error: 'El precio por noche es obligatorio cuando el precio no es bajo consulta' };
+  }
+
+  return { fields: touchesPricing ? { priceOnRequest: false, pricePerNight: price } : {} };
+};
+
 // @route   GET api/properties
 // @desc    Get all properties (Public)
 router.get('/', async (req, res) => {
@@ -147,8 +169,11 @@ router.get('/:id', async (req, res) => {
 
 // @route   POST api/properties
 router.post('/', auth, async (req, res) => {
-  const { title_es, title_en, location, description_es, description_en, pricePerNight, beds, baths, maxCapacity, images, amenities, category_es, category_en, externalSyncLinks, slug, managerName, managerWhatsapp } = req.body;
+  const { title_es, title_en, location, description_es, description_en, beds, baths, maxCapacity, images, amenities, category_es, category_en, externalSyncLinks, slug, managerName, managerWhatsapp } = req.body;
   try {
+    const pricing = resolvePricing({ priceOnRequest: req.body.priceOnRequest, pricePerNight: req.body.pricePerNight });
+    if (pricing.error) return res.status(400).json({ msg: pricing.error });
+
     const lastProperty = await Property.findOne({ displayOrder: { $ne: null } }).sort({ displayOrder: -1 }).select('displayOrder');
     const nextDisplayOrder = lastProperty?.displayOrder ? lastProperty.displayOrder + 1 : 1;
 
@@ -156,7 +181,7 @@ router.post('/', auth, async (req, res) => {
     // given, or validates/reserves an explicit one (admin-edited) — either
     // way it guarantees the new property is saved with a unique slug.
     const property = await createPropertyWithUniqueSlug(Property, {
-      title_es, title_en, location, description_es, description_en, pricePerNight, beds, baths, maxCapacity, images, amenities, category_es, category_en, externalSyncLinks, slug, managerName, managerWhatsapp,
+      title_es, title_en, location, description_es, description_en, ...pricing.fields, beds, baths, maxCapacity, images, amenities, category_es, category_en, externalSyncLinks, slug, managerName, managerWhatsapp,
       displayOrder: nextDisplayOrder
     });
     res.json(property);
@@ -182,8 +207,12 @@ router.put('/:id', auth, async (req, res) => {
     // and slugHistory itself can never be overwritten by a stray client payload.
     const { slug: requestedSlug, slugHistory: _ignoredSlugHistory, _id, createdAt, updatedAt, ...restBody } = req.body;
 
-    const existing = await Property.findById(req.params.id).select('slug');
+    const existing = await Property.findById(req.params.id).select('slug pricePerNight priceOnRequest');
     if (!existing) return res.status(404).json({ msg: 'Propiedad no encontrada' });
+
+    const pricing = resolvePricing(restBody, existing);
+    if (pricing.error) return res.status(400).json({ msg: pricing.error });
+    Object.assign(restBody, pricing.fields);
 
     const newSlug = await resolveSlugUpdate(Property, {
       propertyId: existing._id,

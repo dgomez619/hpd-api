@@ -12,7 +12,11 @@ const propertySchema = new mongoose.Schema({
   description_es: { type: String, required: true },
   description_en: { type: String, required: true },
 
-  pricePerNight: { type: Number, required: true },
+  // Null when the price is not public (priceOnRequest). Routes enforce that a
+  // price exists whenever priceOnRequest is false.
+  pricePerNight: { type: Number, min: 0, default: null },
+  // When true, the site hides pricing and asks guests to contact us instead.
+  priceOnRequest: { type: Boolean, default: false },
   beds: Number,
   baths: Number,
 
@@ -79,6 +83,12 @@ const propertySchema = new mongoose.Schema({
   isActive: { type: Boolean, default: true },
   displayOrder: { type: Number, default: null }
 }, { timestamps: true });
+
+propertySchema.pre('validate', function validatePrice() {
+  if (!this.priceOnRequest && (this.pricePerNight === null || this.pricePerNight === undefined)) {
+    this.invalidate('pricePerNight', 'El precio por noche es obligatorio cuando el precio no es bajo consulta');
+  }
+});
 
 // Plain (non-unique) index for fast exact-match lookups by current slug.
 // Uniqueness correctness lives entirely on the slugHistory index below.
