@@ -62,6 +62,13 @@ const bookingRequestSchema = new mongoose.Schema({
     type: Number 
   },
 
+  // Email notification tracking. Each email is sent at most once: the
+  // timestamp is only set after a successful send. notifyError keeps the
+  // last failure reason (never the payload) so a missed email is visible.
+  adminNotifiedAt: { type: Date, default: null },
+  guestConfirmedAt: { type: Date, default: null },
+  notifyError: { type: String, default: '' },
+
   // Internal Management
   status: { 
     type: String, 

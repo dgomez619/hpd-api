@@ -4,6 +4,7 @@ const BookingRequest = require('../models/BookingRequest');
 const Property = require('../models/Property');
 const auth = require('../middleware/auth'); // Your admin auth middleware
 const { publicFormLimiter, honeypotGuard, turnstileGuard } = require('../middleware/antiBot');
+const { notifyBookingCreated } = require('../services/emailService');
 
 // @route   POST api/bookings
 // @desc    Guest creates a new booking request
@@ -32,7 +33,7 @@ router.post('/', publicFormLimiter, honeypotGuard, turnstileGuard, async (req, r
 
     // Server-side enforcement: this is what stops a request that bypasses the UI
     // (e.g. a direct API call) from exceeding the property's maxCapacity.
-    const property = await Property.findById(propertyId).select('maxCapacity priceOnRequest');
+    const property = await Property.findById(propertyId).select('maxCapacity priceOnRequest title_es title_en location slug');
     if (!property) {
       return res.status(404).json({ msg: 'Propiedad no encontrada' });
     }
@@ -57,6 +58,10 @@ router.post('/', publicFormLimiter, honeypotGuard, turnstileGuard, async (req, r
 
     const savedRequest = await newRequest.save();
     res.status(201).json(savedRequest);
+
+    // Fire-and-forget: the request is already saved and answered, and the
+    // service never throws, so email problems cannot affect the guest.
+    notifyBookingCreated({ booking: savedRequest, property, language: req.body.language });
   } catch (err) {
     console.error(err.message);
     if (err.name === 'ValidationError') {
