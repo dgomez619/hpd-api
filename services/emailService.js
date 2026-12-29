@@ -75,9 +75,12 @@ const buildAdminEmail = (booking, property) => {
   const reference = getReference(booking);
   const propertyUrl = property.slug ? `${siteUrl}/property/${encodeURIComponent(property.slug)}` : '';
 
-  const totalLabel = booking.totalPrice == null
-    ? 'Precio por confirmar (bajo consulta)'
-    : `$${booking.totalPrice} (estimado, calculado en el navegador)`;
+  // The address is percent-encoded so a crafted value like "a@b.com?bcc=x@y.com"
+  // cannot inject extra mailto parameters (e.g. a hidden Bcc) into these links.
+  const guestMailto = `mailto:${encodeURIComponent(booking.email)}`;
+  // Opens a fresh message to the guest with no quoted content, unlike Reply,
+  // which quotes this whole email back to them.
+  const replyUrl = `${guestMailto}?subject=${encodeURIComponent(singleLine(`Re: Tu solicitud - ${title}`, 150))}&body=${encodeURIComponent(`Hola ${singleLine(booking.guestName, 80)},\n\n`)}`;
 
   const rows = [
     row('Referencia', escapeHtml(reference)),
@@ -88,18 +91,20 @@ const buildAdminEmail = (booking, property) => {
     row('Noches', String(nights)),
     row('Huéspedes', String(booking.guests)),
     row('Huésped', escapeHtml(booking.guestName)),
-    row('Correo', `<a href="mailto:${escapeHtml(booking.email)}" style="color:#0f172a">${escapeHtml(booking.email)}</a>`),
+    row('Correo', `<a href="${escapeHtml(guestMailto)}" style="color:#0f172a">${escapeHtml(booking.email)}</a>`),
     whatsappDigits
       ? row('WhatsApp', `<a href="https://wa.me/${whatsappDigits}" style="color:#0f172a">${escapeHtml(booking.whatsapp)}</a>`)
       : '',
-    row('Total', escapeHtml(totalLabel))
+    booking.totalPrice == null ? '' : row('Total estimado', escapeHtml(`$${booking.totalPrice}`))
   ].join('');
 
+  // Nothing internal (admin links, internal notes) goes in this email: a normal
+  // Reply quotes the whole body back to the guest.
   const html = layout(
     'Nueva solicitud de reserva',
-    'Se recibió una nueva solicitud a través del sitio web. Puedes responder directamente a este correo para escribirle al huésped.',
+    'Se recibió una nueva solicitud a través del sitio web.',
     rows,
-    `<a href="${escapeHtml(siteUrl)}/admin/dashboard" style="color:#0f172a;font-weight:bold">Abrir la bandeja de entrada</a>`
+    `<a href="${escapeHtml(replyUrl)}" style="display:inline-block;background:#0f172a;color:#ffffff;text-decoration:none;font-weight:bold;padding:10px 18px;border-radius:8px">Responder al huésped</a>`
   );
 
   const text = [
@@ -114,9 +119,9 @@ const buildAdminEmail = (booking, property) => {
     `Huésped: ${booking.guestName}`,
     `Correo: ${booking.email}`,
     whatsappDigits ? `WhatsApp: ${booking.whatsapp}` : null,
-    `Total: ${totalLabel}`,
+    booking.totalPrice == null ? null : `Total estimado: $${booking.totalPrice}`,
     '',
-    `Bandeja de entrada: ${siteUrl}/admin/dashboard`
+    `Responder al huésped: ${replyUrl}`
   ].filter((line) => line !== null).join('\n');
 
   return {

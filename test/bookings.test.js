@@ -107,6 +107,11 @@ test('a saved request sends the admin email and a guest confirmation without any
   assert.match(admin.body.html, /&lt;b&gt;/); // guest input is escaped
   assert.doesNotMatch(admin.body.html, /<b>Ana/);
 
+  // Nothing internal in a message that a plain Reply would quote back to the guest.
+  assert.doesNotMatch(admin.body.html + admin.body.text, /\/admin|bandeja|navegador|bajo consulta/i);
+  assert.match(admin.body.html, /Responder al huésped/);
+  assert.match(admin.body.html, /href="mailto:ana%40example\.com\?subject=Re%3A/);
+
   assert.equal(guest.body.reply_to, 'admin@example.com');
   assert.match(guest.body.subject, /We received your request/); // English requested
   assert.match(guest.body.html, /Downtown Apartment/);
@@ -117,6 +122,16 @@ test('a saved request sends the admin email and a guest confirmation without any
     const saved = await BookingRequest.findOne();
     return saved.adminNotifiedAt && saved.guestConfirmedAt;
   });
+});
+
+test('a crafted guest email cannot inject extra mailto parameters into the admin email links', async () => {
+  const res = await submitBooking({ email: 'x@example.com?bcc=evil@attacker.com' });
+  assert.equal(res.status, 201);
+
+  await until(() => calls.some((c) => c.body.to[0] === 'admin@example.com'));
+  const { html, text } = calls.find((c) => c.body.to[0] === 'admin@example.com').body;
+  assert.doesNotMatch(html, /mailto:[^"]*\?bcc=/);
+  assert.doesNotMatch(text, /mailto:[^\s]*\?bcc=/);
 });
 
 test('a mail failure never fails the request, and the request stays saved with the error recorded', async () => {
