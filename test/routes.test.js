@@ -289,3 +289,55 @@ test('PUT /api/properties/:id clears the stored price when switched to price-on-
   assert.equal(shown.priceOnRequest, false);
   assert.equal(shown.pricePerNight, 80);
 });
+
+
+// ---------------------------------------------------------------------------
+// Per-property cleaning fee
+// ---------------------------------------------------------------------------
+
+test('POST /api/properties stores a per-property cleaning fee and defaults to 25 when omitted', async () => {
+  const custom = await (await createViaApi({ cleaningFee: 40, slug: 'limpieza-40' })).json();
+  assert.equal(custom.cleaningFee, 40);
+
+  const free = await (await createViaApi({ cleaningFee: 0, slug: 'limpieza-gratis' })).json();
+  assert.equal(free.cleaningFee, 0);
+
+  const defaulted = await (await createViaApi({ slug: 'limpieza-defecto' })).json();
+  assert.equal(defaulted.cleaningFee, 25);
+});
+
+test('POST /api/properties rejects a negative or non-numeric cleaning fee', async () => {
+  assert.equal((await createViaApi({ cleaningFee: -5, slug: 'limpieza-negativa' })).status, 400);
+  assert.equal((await createViaApi({ cleaningFee: 'abc', slug: 'limpieza-texto' })).status, 400);
+});
+
+test('PUT /api/properties/:id updates only that property\'s cleaning fee', async () => {
+  const a = await createPropertyWithUniqueSlug(Property, baseProperty({ slug: 'limpieza-a' }));
+  const b = await createPropertyWithUniqueSlug(Property, baseProperty({ slug: 'limpieza-b' }));
+  const put = (payload) => fetch(`${baseUrl}/api/properties/${a._id.toString()}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'x-auth-token': adminToken },
+    body: JSON.stringify(payload)
+  });
+
+  const updated = await (await put({ cleaningFee: '35.5' })).json();
+  assert.equal(updated.cleaningFee, 35.5);
+  assert.equal((await Property.findById(b._id)).cleaningFee, 25);
+
+  assert.equal((await put({ cleaningFee: -1 })).status, 400);
+  assert.equal((await Property.findById(a._id)).cleaningFee, 35.5);
+
+  const reset = await (await put({ cleaningFee: '' })).json();
+  assert.equal(reset.cleaningFee, 25);
+});
+
+test('properties saved before cleaningFee existed are served with the default fee', async () => {
+  const { insertedId } = await Property.collection.insertOne({
+    ...baseProperty({ slug: 'propiedad-antigua' }),
+    slugHistory: ['propiedad-antigua'],
+    maxCapacity: 4
+  });
+
+  const body = await (await fetch(`${baseUrl}/api/properties/${insertedId.toString()}`)).json();
+  assert.equal(body.cleaningFee, 25);
+});

@@ -44,6 +44,25 @@ const resolvePricing = (body, current = {}) => {
   return { fields: touchesPricing ? { priceOnRequest: false, pricePerNight: price } : {} };
 };
 
+// Resolves the cleaning fee for a create/update. Returns { error } for an
+// invalid amount, otherwise { fields } to merge into the write (empty when the
+// request does not touch the fee). A blank value resets it to the default.
+const resolveCleaningFee = (body) => {
+  if (!('cleaningFee' in body)) return { fields: {} };
+
+  const raw = body.cleaningFee;
+  if (raw === null || raw === undefined || raw === '') {
+    return { fields: { cleaningFee: Property.schema.path('cleaningFee').defaultValue } };
+  }
+
+  const fee = Number(raw);
+  if (!Number.isFinite(fee) || fee < 0) {
+    return { error: 'La tarifa de limpieza debe ser un número mayor o igual a 0' };
+  }
+
+  return { fields: { cleaningFee: Math.round(fee * 100) / 100 } };
+};
+
 // @route   GET api/properties
 // @desc    Get all properties (Public)
 router.get('/', async (req, res) => {
@@ -173,6 +192,8 @@ router.post('/', auth, async (req, res) => {
   try {
     const pricing = resolvePricing({ priceOnRequest: req.body.priceOnRequest, pricePerNight: req.body.pricePerNight });
     if (pricing.error) return res.status(400).json({ msg: pricing.error });
+    const cleaning = resolveCleaningFee(req.body);
+    if (cleaning.error) return res.status(400).json({ msg: cleaning.error });
 
     const lastProperty = await Property.findOne({ displayOrder: { $ne: null } }).sort({ displayOrder: -1 }).select('displayOrder');
     const nextDisplayOrder = lastProperty?.displayOrder ? lastProperty.displayOrder + 1 : 1;
@@ -181,7 +202,7 @@ router.post('/', auth, async (req, res) => {
     // given, or validates/reserves an explicit one (admin-edited) — either
     // way it guarantees the new property is saved with a unique slug.
     const property = await createPropertyWithUniqueSlug(Property, {
-      title_es, title_en, location, description_es, description_en, ...pricing.fields, beds, baths, maxCapacity, images, amenities, category_es, category_en, externalSyncLinks, slug, managerName, managerWhatsapp,
+      title_es, title_en, location, description_es, description_en, ...pricing.fields, ...cleaning.fields, beds, baths, maxCapacity, images, amenities, category_es, category_en, externalSyncLinks, slug, managerName, managerWhatsapp,
       displayOrder: nextDisplayOrder
     });
     res.json(property);
@@ -213,6 +234,10 @@ router.put('/:id', auth, async (req, res) => {
     const pricing = resolvePricing(restBody, existing);
     if (pricing.error) return res.status(400).json({ msg: pricing.error });
     Object.assign(restBody, pricing.fields);
+
+    const cleaning = resolveCleaningFee(restBody);
+    if (cleaning.error) return res.status(400).json({ msg: cleaning.error });
+    Object.assign(restBody, cleaning.fields);
 
     const newSlug = await resolveSlugUpdate(Property, {
       propertyId: existing._id,

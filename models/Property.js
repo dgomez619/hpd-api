@@ -17,6 +17,10 @@ const propertySchema = new mongoose.Schema({
   pricePerNight: { type: Number, min: 0, default: null },
   // When true, the site hides pricing and asks guests to contact us instead.
   priceOnRequest: { type: Boolean, default: false },
+  // Flat cleaning fee charged once per stay, set independently for each
+  // property. Documents saved before this field existed read back with the
+  // default, so every property always has a fee (0 = no cleaning fee).
+  cleaningFee: { type: Number, min: [0, 'La tarifa de limpieza no puede ser negativa'], default: 25 },
   beds: Number,
   baths: Number,
 
