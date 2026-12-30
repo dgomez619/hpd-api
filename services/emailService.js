@@ -4,14 +4,16 @@
 // Env vars:
 //   RESEND_API_KEY   required to actually send; when missing, sending is skipped with a warning
 //   NOTIFY_EMAIL_TO  inbox that receives each new request (admin email)
-//   MAIL_FROM        sender; must be on a domain verified in Resend
-//   MAIL_REPLY_TO    reply-to of the guest confirmation (defaults to NOTIFY_EMAIL_TO)
+//   MAIL_FROM        sender of the admin email; must be on a domain verified in Resend
+//   MAIL_FROM_NOREPLY sender of the guest confirmation (a no-reply address on the same domain)
+//   CONTACT_WHATSAPP optional; digits with country code, shown in the guest confirmation as the way to reach us
 //   SITE_URL         public site URL used for links in the emails
 const axios = require('axios');
 const BookingRequest = require('../models/BookingRequest');
 
 const RESEND_URL = 'https://api.resend.com/emails';
 const DEFAULT_FROM = 'Hospedaje Por Días <reservas@hospedajepordias.com>';
+const DEFAULT_NOREPLY_FROM = 'Hospedaje Por Días <no-reply@hospedajepordias.com>';
 const DEFAULT_SITE_URL = 'https://www.hospedajepordias.com';
 const MAX_ATTEMPTS = 3;
 const RETRY_BASE_MS = 500;
@@ -138,7 +140,8 @@ const GUEST_COPY = {
     intro: (name) => `Hola ${escapeHtml(name)}, gracias por escribirnos. Esta es una copia de tu solicitud. Te contactaremos pronto para confirmar disponibilidad y tarifa.`,
     introText: (name) => `Hola ${name}, gracias por escribirnos. Esta es una copia de tu solicitud. Te contactaremos pronto para confirmar disponibilidad y tarifa.`,
     labels: { reference: 'Referencia', property: 'Propiedad', city: 'Ciudad', checkIn: 'Check-in', checkOut: 'Check-out', nights: 'Noches', guests: 'Huéspedes', whatsapp: 'WhatsApp' },
-    footer: 'Puedes responder a este correo si necesitas cambiar algo. Si no realizaste esta solicitud, ignora este mensaje.',
+    contact: 'Si necesitas cambiar algo, escríbenos por WhatsApp:',
+    footer: 'Este es un mensaje automático: por favor no respondas a este correo. Si no realizaste esta solicitud, puedes ignorarlo.',
     signature: 'Hospedaje Por Días'
   },
   en: {
@@ -147,7 +150,8 @@ const GUEST_COPY = {
     intro: (name) => `Hi ${escapeHtml(name)}, thank you for contacting us. This is a copy of your request. We will contact you shortly to confirm availability and the rate.`,
     introText: (name) => `Hi ${name}, thank you for contacting us. This is a copy of your request. We will contact you shortly to confirm availability and the rate.`,
     labels: { reference: 'Reference', property: 'Property', city: 'City', checkIn: 'Check-in', checkOut: 'Check-out', nights: 'Nights', guests: 'Guests', whatsapp: 'WhatsApp' },
-    footer: 'You can reply to this email if you need to change anything. If you did not make this request, please ignore this message.',
+    contact: 'If you need to change anything, message us on WhatsApp:',
+    footer: 'This is an automated message: please do not reply to this email. If you did not make this request, you can ignore it.',
     signature: 'Hospedaje Por Días'
   }
 };
@@ -172,7 +176,13 @@ const buildGuestEmail = (booking, property, lang) => {
     booking.whatsapp ? row(copy.labels.whatsapp, escapeHtml(booking.whatsapp)) : ''
   ].join('');
 
-  const html = layout(copy.heading, copy.intro(name), rows, `${escapeHtml(copy.footer)}<br><br>${escapeHtml(copy.signature)}`);
+  const contactDigits = String(process.env.CONTACT_WHATSAPP || '').replace(/\D/g, '');
+  const contactUrl = contactDigits ? `https://wa.me/${contactDigits}` : '';
+  const contactHtml = contactUrl
+    ? `${escapeHtml(copy.contact)} <a href="${escapeHtml(contactUrl)}" style="color:#0f172a">${escapeHtml(contactUrl)}</a><br><br>`
+    : '';
+
+  const html = layout(copy.heading, copy.intro(name), rows, `${contactHtml}${escapeHtml(copy.footer)}<br><br>${escapeHtml(copy.signature)}`);
 
   const text = [
     copy.heading,
@@ -188,6 +198,7 @@ const buildGuestEmail = (booking, property, lang) => {
     `${copy.labels.guests}: ${booking.guests}`,
     booking.whatsapp ? `${copy.labels.whatsapp}: ${booking.whatsapp}` : null,
     '',
+    contactUrl ? `${copy.contact} ${contactUrl}` : null,
     copy.footer,
     copy.signature
   ].filter((line) => line !== null).join('\n');
@@ -201,7 +212,7 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // exponential backoff; other 4xx errors (bad request, auth, unverified domain)
 // are permanent and thrown immediately. The idempotency key guarantees a retry
 // can never deliver the same email twice.
-const sendEmail = async ({ to, subject, html, text, replyTo, idempotencyKey }) => {
+const sendEmail = async ({ to, from, subject, html, text, replyTo, headers, idempotencyKey }) => {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) {
     console.warn('RESEND_API_KEY no está configurada: se omite el envío de correo.');
@@ -209,12 +220,13 @@ const sendEmail = async ({ to, subject, html, text, replyTo, idempotencyKey }) =
   }
 
   const payload = {
-    from: process.env.MAIL_FROM || DEFAULT_FROM,
+    from: from || process.env.MAIL_FROM || DEFAULT_FROM,
     to: [to],
     subject,
     html,
     text,
-    ...(replyTo ? { reply_to: replyTo } : {})
+    ...(replyTo ? { reply_to: replyTo } : {}),
+    ...(headers ? { headers } : {})
   };
 
   let lastError;
@@ -286,10 +298,13 @@ const confirmToGuest = async (booking, property, lang) => {
   }
 
   const email = buildGuestEmail(booking, property, lang);
+  // No Reply-To on purpose: this is a no-reply message. Auto-Submitted tells
+  // mail systems it is automated, so auto-responders (e.g. out-of-office) skip it.
   const result = await sendEmail({
     to: booking.email,
+    from: process.env.MAIL_FROM_NOREPLY || DEFAULT_NOREPLY_FROM,
     ...email,
-    replyTo: process.env.MAIL_REPLY_TO || process.env.NOTIFY_EMAIL_TO,
+    headers: { 'Auto-Submitted': 'auto-generated' },
     idempotencyKey: `booking-${booking._id}-guest`
   });
   if (result.skipped) return;

@@ -93,6 +93,7 @@ const until = async (condition) => {
 };
 
 test('a saved request sends the admin email and a guest confirmation without any price', async () => {
+  process.env.CONTACT_WHATSAPP = '+58 412 999 0000';
   const res = await submitBooking({ guestName: '<b>Ana</b>', language: 'en' });
   assert.equal(res.status, 201);
 
@@ -112,7 +113,14 @@ test('a saved request sends the admin email and a guest confirmation without any
   assert.match(admin.body.html, /Responder al huésped/);
   assert.match(admin.body.html, /href="mailto:ana%40example\.com\?subject=Re%3A/);
 
-  assert.equal(guest.body.reply_to, 'admin@example.com');
+  // No-reply: separate sender, no Reply-To, flagged as automated, and no invitation to reply.
+  assert.equal(admin.body.from, 'Hospedaje <reservas@example.com>');
+  assert.equal(guest.body.from, 'Hospedaje Por Días <no-reply@hospedajepordias.com>');
+  assert.equal('reply_to' in guest.body, false);
+  assert.equal(guest.body.headers['Auto-Submitted'], 'auto-generated');
+  assert.match(guest.body.html, /please do not reply/);
+  assert.match(guest.body.html, /https:\/\/wa\.me\/584129990000/); // the way to reach us instead
+  assert.match(guest.body.text, /https:\/\/wa\.me\/584129990000/);
   assert.match(guest.body.subject, /We received your request/); // English requested
   assert.match(guest.body.html, /Downtown Apartment/);
   assert.doesNotMatch(guest.body.html + guest.body.text, /\$\s?\d/); // no price in the guest copy
