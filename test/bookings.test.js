@@ -6,6 +6,7 @@ const http = require('node:http');
 const express = require('express');
 const mongoose = require('mongoose');
 const axios = require('axios');
+const jwt = require('jsonwebtoken');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
 const Property = require('../models/Property');
@@ -179,4 +180,36 @@ test('confirmations to one address are capped per day, while the admin is still 
   await until(() => calls.filter((c) => c.body.to[0] === 'admin@example.com').length === 4);
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(calls.filter((c) => c.body.to[0] === 'ana@example.com').length, 3);
+});
+
+test('GET /api/bookings/pending-count requires auth and counts only pending requests', async () => {
+  process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-for-booking-tests-only';
+  const adminToken = jwt.sign({ id: 'test-admin' }, process.env.JWT_SECRET);
+
+  const unauth = await fetch(`${baseUrl}/api/bookings/pending-count`);
+  assert.equal(unauth.status, 401);
+
+  const base = {
+    propertyId: property._id,
+    guestName: 'Test Guest',
+    email: 'guest@example.com',
+    startDate: new Date('2026-07-01'),
+    endDate: new Date('2026-07-04'),
+    guests: 2
+  };
+  await BookingRequest.insertMany([
+    { ...base, status: 'pending' },
+    { ...base, status: 'pending' },
+    { ...base, status: 'approved' },
+    { ...base, status: 'denied' },
+    { ...base, status: 'cancelled' }
+  ]);
+
+  const res = await fetch(`${baseUrl}/api/bookings/pending-count`, {
+    headers: { 'x-auth-token': adminToken }
+  });
+  const body = await res.json();
+
+  assert.equal(res.status, 200);
+  assert.equal(body.count, 2);
 });

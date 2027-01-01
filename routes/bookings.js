@@ -71,6 +71,19 @@ router.post('/', publicFormLimiter, honeypotGuard, turnstileGuard, async (req, r
   }
 });
 
+// @route   GET api/bookings/pending-count
+// @desc    Admin gets the number of pending booking requests
+// @access  Private (Admin only)
+router.get('/pending-count', auth, async (req, res) => {
+  try {
+    const count = await BookingRequest.countDocuments({ status: 'pending' });
+    res.json({ count });
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).send('Error del servidor al contar mensajes pendientes');
+  }
+});
+
 // @route   GET api/bookings
 // @desc    Admin gets all requests for the Inbox
 // @access  Private (Admin only)
